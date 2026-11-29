@@ -53,6 +53,17 @@ def test_task_log_rotated(settings):
     assert (settings.logs_dir / "tasks.log.1").exists()
 
 
+def test_claude_history_log_rotated(settings):
+    log = settings.logs_dir / "claude_drafts.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("x" * 1_100_000, encoding="utf-8")
+    small = settings.logs_dir / "tasks.log"
+    small.write_text("short", encoding="utf-8")
+    assert run_housekeeping(settings, NOW)["task_log_rotated"] == 1
+    assert (settings.logs_dir / "claude_drafts.log.1").exists()
+    assert small.exists()  # under 1 MB: left alone
+
+
 def test_db_untouched(settings):
     from radar.store import Store
 

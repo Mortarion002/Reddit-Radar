@@ -115,6 +115,12 @@ Reddit shut down public RSS feeds on Nov 13, 2026, stopped accepting new API acc
 - Seen for real on 2026-11-27 14:03: the internet was down (even `imap.gmail.com` didn't resolve), and the inbox warning was preserved and kept for the next run as designed.
 - 236 tests pass (16 new in `tests/test_delivery.py`).
 
+### Drafting fixes (2026-11-29)
+- **Bug: every scheduled drafting run looked failed.** `run_drafts.ps1` read `$proc.ExitCode` after `Start-Process -PassThru` + `WaitForExit(timeout)`; in Windows PowerShell that leaves `ExitCode` empty unless the process handle is opened while it runs. So on 2026-11-27 Claude succeeded (it wrote `2026-11-27_1915.json` and correctly skipped a self-promo lead), yet the script retried it and sent a false "Drafts skipped". Fixed by caching `$proc.Handle` right after start and calling `WaitForExit()` again after the timed wait; reproduced and verified with stand-in `claude` scripts. If the exit code is still unknown, a drafts file written during the run counts as success.
+- 2026-11-28 was a real failure: `API Error: Unable to connect to API: Self-signed certificate detected (SELF_SIGNED_CERT_IN_CHAIN)`, at the same moment Gmail timed out, so the network that evening was intercepting or blocking HTTPS. The skip notice now carries the reason ("Drafts skipped (claude could not reach the API: ...)"), and every attempt's output is appended to `data/logs/claude_drafts.log` (rotated at 1 MB with `tasks.log`); before, each run overwrote it.
+- On 2026-11-28 the PC woke late and all three evening tasks started together, with drafts running before the scan. `run_drafts.ps1` now runs `scan` then `feedback` itself before drafting, so drafts always use the latest leads and taps whatever order the catch-up runs in. Two scans overlapping is safe: mentions and processed emails are deduplicated in the DB.
+- The 2026-11-28 19:33 "F5Bot inbox unreachable: timed out" warning was that same network problem; the next scans (2026-11-29 17:00, 19:15) worked and fetched the emails, so nothing was lost.
+
 ## Deviations from spec
 
 - Stage 1: Windows Python has no tz database and `tzdata` isn't an allowed dependency, so `Settings.zoneinfo()` falls back to a fixed offset for `Asia/Calcutta` / `Asia/Kolkata` / `UTC` (no DST, so it's exact). Other zones fall back to UTC with a warning. Installing `tzdata` would remove the need for this.

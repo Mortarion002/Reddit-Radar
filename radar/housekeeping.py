@@ -33,18 +33,25 @@ def _prune(folder: Path, pattern: str, older_than: datetime, keep: set[str], dry
     return removed
 
 
+# Logs appended by the PowerShell scripts (radar.log rotates itself via the logging module).
+SCRIPT_LOGS = ("tasks.log", "claude_drafts.log")
+
+
 def rotate_task_log(settings: Settings, dry_run: bool = False) -> bool:
-    """data/logs/tasks.log is appended by the PowerShell scripts; keep one old copy."""
-    path = settings.logs_dir / "tasks.log"
-    if not path.exists() or path.stat().st_size < TASK_LOG_MAX_BYTES:
-        return False
-    if dry_run:
-        print(f"[dry-run] would rotate {path}")
-        return True
-    backup = path.with_suffix(".log.1")
-    backup.unlink(missing_ok=True)
-    path.rename(backup)
-    return True
+    """Rotate script-written logs over 1 MB, keeping one old copy of each. True if any rotated."""
+    rotated = False
+    for name in SCRIPT_LOGS:
+        path = settings.logs_dir / name
+        if not path.exists() or path.stat().st_size < TASK_LOG_MAX_BYTES:
+            continue
+        rotated = True
+        if dry_run:
+            print(f"[dry-run] would rotate {path}")
+            continue
+        backup = path.with_suffix(".log.1")
+        backup.unlink(missing_ok=True)
+        path.rename(backup)
+    return rotated
 
 
 def run_housekeeping(settings: Settings, now: datetime, dry_run: bool = False) -> dict[str, int]:
