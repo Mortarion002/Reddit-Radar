@@ -1,7 +1,7 @@
 # Real F5Bot emails go here
 
 Save 3 to 5 real F5Bot alert emails as `.eml` (Gmail -> three-dot menu -> Download message)
-and drop them in this folder. See `docs/F5BOT_SETUP.md`.
+and drop them in this folder.
 
 - `tests/test_f5bot_parser.py` parses every `.eml` here automatically. With no files, those
   tests skip.
