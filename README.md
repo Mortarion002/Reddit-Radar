@@ -55,8 +55,8 @@ resolves it through 1.1.1.1 and sends with `curl`.
 
 ### 4. Gmail + F5Bot
 
-Follow `docs/F5BOT_SETUP.md`: a dedicated Gmail with 2-step verification, an app password, IMAP on,
-an F5Bot account with the keyword list, then:
+Set up a dedicated Gmail with 2-step verification, an app password and IMAP on, and an F5Bot
+account (f5bot.com) with your keywords, then:
 
 ```
 IMAP_USER=<the gmail address>
@@ -147,20 +147,20 @@ In Telegram you can also send the bot `/stats`, `/pause` (scans skip until resum
   nothing: each one picks up every F5Bot email since the last.
 - Open the thread, edit the draft, and post it yourself from the disclosed Elvan-team account.
 - Tap **Replied**, **Skip** or **Not relevant**. Tapping Replied on a *draft* message counts it as
-  posted, which feeds the 1-in-5 Elvan mention limit.
-- Warm lead (asking about Elvan, or replying to you)? Slack Ravi the link the same day.
+  posted, which feeds the mention limit.
 
 ## Drafting replies
 
 1. Make sure there are leads: `python -m radar scan` (or `import`) writes `data/leads/latest.json`.
 2. In Claude Code, run `/draft-replies` (optionally with a path: `/draft-replies data/leads/2026-11-25_0900.json`).
-   It follows `docs/REPLY_RULES.md` and writes `data/drafts/<stamp>.json`.
+   It follows the local reply rules (`docs/REPLY_RULES.md`, kept out of this repo) and writes
+   `data/drafts/<stamp>.json`.
 3. Run `python -m radar send-drafts`. It picks the newest drafts file not sent yet, checks every
    draft against the rules, saves it in the DB and sends it to Telegram in a copyable block with
    [Replied] [Skip] [Not relevant] buttons.
    - A draft that breaks a rule (em dash, emoji, hashtag, length, missing disclosure, a link,
      a competitor price...) still arrives, prefixed `NEEDS EDIT: <issues>`.
-   - If too many drafts name Elvan (more than 1 in 5 replies over 7 days), the extras arrive as
+   - If too many drafts name Elvan for the configured mention limit, the extras arrive as
      `NEEDS EDIT: over mention ratio, remove Elvan`.
    - Leads Claude skipped (empty draft) aren't sent; the reason is logged.
    - Use `--file PATH` to send a specific file and `--dry-run` to preview without sending.
@@ -168,7 +168,7 @@ In Telegram you can also send the bot `/stats`, `/pause` (scans skip until resum
 
 Scheduled runs do steps 2 and 3 with
 `claude -p "/draft-replies data/leads/latest.json" --allowedTools "Read,Write"` (10-minute limit).
-Wording changes belong in `docs/REPLY_RULES.md`, not in the code.
+Wording changes belong in the local reply rules, not in the code.
 
 ## When Telegram can't be reached
 
@@ -221,5 +221,8 @@ Read the stats message (`python -m radar stats`):
 ## Layout
 
 `radar/` app code, `config/` signals and subreddits, `scripts/` PowerShell wrappers and task
-registration, `docs/` spec, reply rules, progress log and build stages, `tests/` offline tests and
-fixtures, `data/` (gitignored) DB, logs, leads, drafts, failed sends, unparsed emails.
+registration, `tests/` offline tests and `data/` (gitignored) DB, logs, leads, drafts, failed sends, unparsed emails.
+
+Internal docs (`CLAUDE.md`, `HOW_TO_BUILD.md`, `docs/`, `.claude/commands/`) are kept locally and
+are not part of this repository. The scheduled drafting needs `docs/REPLY_RULES.md` and
+`.claude/commands/draft-replies.md` on the machine that runs it.

@@ -33,5 +33,12 @@ reference/
 Thumbs.db
 desktop.ini
 
+# internal docs: the sales playbook, specs, build plan and Claude Code instructions.
+# Kept on the local machine only (the drafting task still reads REPLY_RULES.md and draft-replies.md).
+CLAUDE.md
+HOW_TO_BUILD.md
+docs/
+.claude/commands/
+
 # reference code (folder spelled 'refernce' locally)
 refernce/
