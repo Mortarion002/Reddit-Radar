@@ -87,12 +87,17 @@ def test_scan_skips_when_paused(settings, capsys):
 
 
 def test_scan_cli_with_unreachable_inbox_exits_zero(settings, capsys):
-    # Network is blocked in tests, so the real IMAP connect fails: a warning, not a crash.
+    # Network is blocked in tests, so the real IMAP connect fails: an error line, not a crash.
     assert main(["scan"], settings=settings) == 0
     out = capsys.readouterr().out
     assert "error: imap:" in out
+    # A single network failure is quiet (the next scan usually catches up)...
+    assert list(settings.delivery_failures_dir.glob("*_warning.txt")) == []
+    # ...a second one in a row warns.
+    assert main(["scan"], settings=settings) == 0
     files = list(settings.delivery_failures_dir.glob("*_warning.txt"))
     assert len(files) == 1
+    assert "2 scans in a row" in files[0].read_text(encoding="utf-8")
 
 
 # ---- real F5Bot fixtures + skipped hits -----------------------------------------------------

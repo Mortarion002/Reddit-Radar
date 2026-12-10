@@ -133,6 +133,80 @@ def test_dry_run_changes_nothing(settings, tmp_path):
     assert not settings.unparsed_dir.exists()
 
 
+# ---- network not ready yet (PC just woke up) -------------------------------------------------
+
+
+def test_connect_waits_for_the_network(settings):
+    sleeps: list[float] = []
+    fake = FakeIMAP({"5": raw("single_post.eml")}, fail_connect_times=3)
+    with Mailbox(settings, Store.memory(), imap_factory=fake.factory, sleep=sleeps.append) as mb:
+        assert [uid for uid, _ in mb.fetch_new(now=NOW)] == ["5"]
+    assert len(fake.of("CONNECT")) == 4
+    assert len(sleeps) == 3
+
+
+def test_dropped_login_is_retried_not_reported_as_bad_password(settings):
+    fake = FakeIMAP({"5": raw("single_post.eml")}, drop_login_times=1)
+    with Mailbox(settings, Store.memory(), imap_factory=fake.factory, sleep=lambda s: None) as mb:
+        assert mb.fetch_new(now=NOW)
+
+
+def test_gives_up_after_the_retries(settings):
+    sleeps: list[float] = []
+    fake = FakeIMAP(fail_connect=True)
+    with pytest.raises(MailboxError) as info:
+        Mailbox(settings, Store.memory(), imap_factory=fake.factory, sleep=sleeps.append).connect()
+    assert info.value.transient
+    assert len(fake.of("CONNECT")) == 5 and len(sleeps) == 4
+
+
+def test_wrong_password_is_not_retried(settings):
+    sleeps: list[float] = []
+    fake = FakeIMAP(fail_login=True)
+    with pytest.raises(MailboxError) as info:
+        Mailbox(settings, Store.memory(), imap_factory=fake.factory, sleep=sleeps.append).connect()
+    assert not info.value.transient
+    assert len(fake.of("CONNECT")) == 1 and sleeps == []
+
+
+def test_no_retry_when_disabled(settings):
+    fake = FakeIMAP(fail_connect=True)
+    mb = Mailbox(settings, Store.memory(), imap_factory=fake.factory, sleep=lambda s: None)
+    mb.retry = False
+    with pytest.raises(MailboxError):
+        mb.connect()
+    assert len(fake.of("CONNECT")) == 1
+
+
+def test_one_network_failure_is_quiet_two_in_a_row_warn(settings):
+    store, tg = Store.memory(), FakeTelegram()
+    down = mailbox_factory(FakeIMAP(fail_connect=True))
+    run_scan(ctx(settings, store, tg), mailbox_factory=down)
+    assert tg.sent == []
+    run_scan(ctx(settings, store, tg, now=NOW + timedelta(hours=4)), mailbox_factory=down)
+    assert tg.kinds() == ["warning"]
+    assert "2 scans in a row" in tg.sent[0]["text"]
+
+
+def test_recovery_resets_the_streak(settings):
+    store, tg = Store.memory(), FakeTelegram()
+    down = mailbox_factory(FakeIMAP(fail_connect=True))
+    run_scan(ctx(settings, store, tg), mailbox_factory=down)
+    run_scan(ctx(settings, store, tg, now=NOW + timedelta(hours=4)), mailbox_factory=mailbox_factory(FakeIMAP()))
+    run_scan(ctx(settings, store, tg, now=NOW + timedelta(hours=8)), mailbox_factory=down)
+    assert tg.sent == []  # down, up, down: never two failures in a row
+    assert store.get_state("imap_last_ok_at")
+
+
+def test_warning_names_the_last_good_scan(settings):
+    store, tg = Store.memory(), FakeTelegram()
+    run_scan(ctx(settings, store, tg), mailbox_factory=mailbox_factory(FakeIMAP()))
+    down = mailbox_factory(FakeIMAP(fail_connect=True))
+    run_scan(ctx(settings, store, tg, now=NOW + timedelta(hours=4)), mailbox_factory=down)
+    run_scan(ctx(settings, store, tg, now=NOW + timedelta(hours=8)), mailbox_factory=down)
+    assert "last successful scan: 25 Nov 11:30" in tg.sent[0]["text"]  # 06:00 UTC = 11:30 IST
+
+
 def test_dry_run_warning_not_sent(settings):
     store, tg = Store.memory(), FakeTelegram()
     assert not warn_unreachable(ctx(settings, store, tg, dry_run=True), "x")

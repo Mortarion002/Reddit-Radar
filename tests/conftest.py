@@ -59,6 +59,9 @@ def no_network(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", blocked_connect)
     monkeypatch.setattr(subprocess, "run", guarded_run)
     monkeypatch.setattr(radar.telegram, "RETRY_DELAY_SECONDS", 0)
+    import radar.sources.f5bot_mail
+
+    monkeypatch.setattr(radar.sources.f5bot_mail, "CONNECT_RETRY_DELAYS", (0, 0, 0, 0))
 
 
 @pytest.fixture
