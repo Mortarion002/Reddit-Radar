@@ -43,7 +43,9 @@ def check_telegram(client: TelegramClient) -> Check:
 
 def check_imap(settings: Settings, store: Store, now: datetime, mailbox_factory: Callable[..., Any]) -> list[Check]:
     try:
-        with mailbox_factory(settings, store, dry_run=True) as mailbox:
+        mailbox = mailbox_factory(settings, store, dry_run=True)
+        mailbox.retry = False  # a health check should answer now, not wait for the network
+        with mailbox:
             login = Check("IMAP login", True, f"{settings.imap_user} on {settings.imap_host}")
             uids = mailbox.search((now - timedelta(days=7)).date())
     except MailboxError as exc:

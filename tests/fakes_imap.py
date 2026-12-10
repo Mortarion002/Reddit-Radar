@@ -11,6 +11,8 @@ class FakeIMAP:
     messages: dict[str, bytes] = field(default_factory=dict)
     fail_connect: bool = False
     fail_login: bool = False
+    fail_connect_times: int = 0  # fail this many connects, then work (network coming up)
+    drop_login_times: int = 0  # connection dropped during login this many times
     commands: list[tuple] = field(default_factory=list)
     readonly: bool | None = None
     logged_out: bool = False
@@ -19,10 +21,16 @@ class FakeIMAP:
         self.commands.append(("CONNECT", host, port))
         if self.fail_connect:
             raise OSError("[Errno 11001] getaddrinfo failed")
+        if self.fail_connect_times > 0:
+            self.fail_connect_times -= 1
+            raise TimeoutError("[WinError 10060] A connection attempt failed")
         return self
 
     def login(self, user, password):
         self.commands.append(("LOGIN", user))
+        if self.drop_login_times > 0:
+            self.drop_login_times -= 1
+            raise imaplib.IMAP4.abort("socket error: EOF")
         if self.fail_login:
             raise imaplib.IMAP4.error(b"[AUTHENTICATIONFAILED] Invalid credentials (Failure)")
         return "OK", [b"Logged in"]

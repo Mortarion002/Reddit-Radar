@@ -21,6 +21,11 @@ log = logging.getLogger("radar.ingest")
 
 WARNING_INTERVAL_HOURS = 6
 WARNING_STATE_KEY = "imap_warning_at"
+FAIL_STREAK_KEY = "imap_fail_streak"  # scans in a row that couldn't reach the inbox
+LAST_OK_KEY = "imap_last_ok_at"
+# A network failure is only reported when it happens on this many scans in a row: a single
+# failure (typically the PC waking before Wi-Fi reconnects) fixes itself on the next scan.
+TRANSIENT_WARN_AFTER = 2
 
 
 @dataclass
@@ -118,7 +123,9 @@ def warn_unreachable(ctx: Context, reason: str) -> bool:
     if ctx.dry_run:
         print(f"[dry-run] would warn: F5Bot inbox unreachable: {reason}")
         return False
-    ctx.telegram.send(f"F5Bot inbox unreachable: {reason}", kind="warning")
+    last_ok = parse_dt(ctx.store.get_state(LAST_OK_KEY))
+    since = f" (last successful scan: {last_ok.astimezone(ctx.settings.zoneinfo()).strftime('%d %b %H:%M')})" if last_ok else ""
+    ctx.telegram.send(f"F5Bot inbox unreachable: {reason}{since}", kind="warning")
     ctx.store.set_state(WARNING_STATE_KEY, iso(ctx.now) or "")
     return True
 
@@ -140,11 +147,22 @@ def run_scan(ctx: Context, mailbox_factory: Callable[..., Any] = Mailbox) -> Run
         reason = str(exc)
         log.error("F5Bot inbox unreachable: %s", reason)
         summary.errors.append(f"imap: {reason}")
-        warn_unreachable(ctx, reason)
+        streak = int(ctx.store.get_state(FAIL_STREAK_KEY, "0") or 0) + 1
+        if not ctx.dry_run:
+            ctx.store.set_state(FAIL_STREAK_KEY, str(streak))
+        if exc.transient and streak < TRANSIENT_WARN_AFTER:
+            log.info("Network problem on this scan only so far; the next scan will catch up. Not warning yet.")
+        else:
+            if exc.transient:
+                reason = f"{reason} ({streak} scans in a row)"
+            warn_unreachable(ctx, reason)
         resend_pending(ctx)
         return summary
-    if ctx.store.get_state(WARNING_STATE_KEY) and not ctx.dry_run:
-        ctx.store.set_state(WARNING_STATE_KEY, "")  # inbox is back; the next outage warns straight away
+    if not ctx.dry_run:
+        ctx.store.set_state(FAIL_STREAK_KEY, "0")
+        ctx.store.set_state(LAST_OK_KEY, iso(ctx.now) or "")
+        if ctx.store.get_state(WARNING_STATE_KEY):
+            ctx.store.set_state(WARNING_STATE_KEY, "")  # inbox is back; the next outage warns straight away
     return summary
 
 
