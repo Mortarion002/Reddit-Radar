@@ -30,7 +30,22 @@ $ClaudeErr = Join-Path $LogDir "claude_attempt.err.log"
 $TimeoutMs = 10 * 60 * 1000
 
 function Write-TaskLog([string]$Message) {
-    Add-Content -Path $TaskLog -Encoding UTF8 -Value ("{0} drafts: {1}" -f (Get-Date).ToString("yyyy-MM-dd HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture), $Message)
+    # Tasks that start together (e.g. when the PC wakes) write this file at the same instant, and
+    # Add-Content fails while another process holds it; without this those lines were lost.
+    $line = "{0} drafts: {1}" -f (Get-Date).ToString("yyyy-MM-dd HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture), $Message
+    # A named lock makes the scripts take turns; the retry covers anything else holding the file.
+    $mutex = New-Object System.Threading.Mutex($false, "Local\RedditRadarTaskLog")
+    $owned = $false
+    try {
+        try { $owned = $mutex.WaitOne(10000) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+        for ($i = 0; $i -lt 10; $i++) {
+            try { Add-Content -Path $TaskLog -Encoding UTF8 -Value $line -ErrorAction Stop; return }
+            catch { Start-Sleep -Milliseconds 100 }
+        }
+    } finally {
+        if ($owned) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
 }
 
 function Send-SkipNotice([string]$Reason) {
@@ -39,10 +54,13 @@ function Send-SkipNotice([string]$Reason) {
     & $Python -m radar notify --text ("Drafts skipped ({0}): run /draft-replies manually" -f $short) | Out-Null
 }
 
-# Delivers queued drafts/messages and any unsent drafts file. Runs on every exit path.
+# Delivers queued drafts/messages and any unsent drafts file, then the once-a-day summary
+# ("radar is alive", even when there was nothing to draft). Runs on every exit path.
 function Send-Drafts {
     & $Python -m radar send-drafts
     Write-TaskLog "send-drafts exit $LASTEXITCODE"
+    & $Python -m radar daily-summary | Out-Null
+    Write-TaskLog "daily-summary exit $LASTEXITCODE"
 }
 
 # Newest drafts file written at or after $Since, or $null.

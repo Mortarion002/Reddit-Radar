@@ -132,6 +132,7 @@ Every command accepts `--dry-run` (no Telegram sends, no DB writes, no mailbox c
 | `python -m radar send-drafts [--file PATH]` | Validate and send reply drafts |
 | `python -m radar feedback` | Apply Telegram button taps and `/stats` `/pause` `/resume` |
 | `python -m radar stats [--days 7] [--no-send]` | Weekly report, printed and sent to Telegram |
+| `python -m radar daily-summary [--hours 24] [--force]` | The once-a-day "radar is alive" note (sent automatically after the 19:30 run) |
 | `python -m radar doctor` | Pass/fail health check |
 | `python -m radar config-check` | Show settings, secrets masked |
 | `python -m radar telegram-test` | Send a test message |
@@ -141,6 +142,9 @@ In Telegram you can also send the bot `/stats`, `/pause` (scans skip until resum
 
 ## Daily routine
 
+- Every evening after the 19:30 run you get a short "Radar daily check": scans, emails and mentions
+  in the last 24 hours, leads found, and on quiet days the 3 closest calls. No check by about 19:45
+  means the PC or the tasks didn't run.
 - Reply session: 20:00 IST. The 19:15 scan, 19:20 feedback and 19:30 drafting run first, so
   drafts for the day's leads are on Telegram by about 19:45.
 - Hot alerts and digests arrive after each scan (09:00, 13:00, 17:00, 19:15). Fewer scans lose
