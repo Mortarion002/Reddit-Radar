@@ -25,6 +25,8 @@ from .pipeline import Context, process, resend_pending
 from .scorer import ScoringConfig, build_lead
 from .sources.sample import SampleError, load_mentions
 from .stats import compute_stats, format_stats
+from .summary import already_sent_today, build_summary, mark_sent_today
+from .summary import format_summary as format_daily_summary
 from .store import Store
 from .telegram import TelegramClient
 
@@ -264,6 +266,28 @@ def cmd_notify(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def cmd_daily_summary(args: argparse.Namespace, settings: Settings) -> int:
+    """Once-a-day "radar is alive" note for Telegram (run by run_drafts.ps1 after the evening run)."""
+    now = _now()
+    if not settings.db_path.exists():
+        print("no database yet; run scan first")
+        return 0
+    tz = settings.zoneinfo()
+    with Store.open(settings.db_path, dry_run=args.dry_run) as store:
+        if already_sent_today(store, now, tz) and not args.force:
+            print("daily summary already sent today (use --force to send again)")
+            return 0
+        ctx = _context(settings, store, args.dry_run, now)
+        resend_pending(ctx)
+        summary = build_summary(store, now, args.hours, len(ctx.telegram.pending_failures()))
+        text = format_daily_summary(summary, now, tz)
+        ctx.telegram.send(text, kind="summary", silent=True)
+        if not args.dry_run:
+            mark_sent_today(store, now, tz)
+    print(re.sub(r"<[^>]+>", "", text).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"))
+    return 0
+
+
 def cmd_telegram_test(args: argparse.Namespace, settings: Settings) -> int:
     client = TelegramClient(settings, dry_run=args.dry_run)
     if not client.configured and not args.dry_run:
@@ -391,6 +415,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("notify", parents=[common], help="send one line of text to Telegram")
     p.add_argument("--text", required=True)
     p.set_defaults(func=cmd_notify)
+
+    p = sub.add_parser("daily-summary", parents=[common], help="send the once-a-day 'radar is alive' summary")
+    p.add_argument("--hours", type=float, default=24, help="window in hours (default 24)")
+    p.add_argument("--force", action="store_true", help="send even if today's summary already went out")
+    p.set_defaults(func=cmd_daily_summary)
 
     p = sub.add_parser("telegram-test", parents=[common], help='send "Reddit Radar connected" to Telegram')
     p.set_defaults(func=cmd_telegram_test)
